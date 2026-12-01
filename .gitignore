@@ -45,3 +45,6 @@ yarn-error.*
 
 # local secrets (Atlas connection string etc.)
 env
+
+# Signing keys and passwords - never commit
+eas credentials/
