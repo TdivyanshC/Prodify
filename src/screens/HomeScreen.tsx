@@ -251,14 +251,14 @@ export function HomeScreen() {
             </LinearGradient>
           </Pressable>
 
+          {/* Hidden while the full popup is open, so there aren't two Sparks on screen at once. */}
+          <View style={sparkOpen && styles.hidden}>
+            <SparkPeek onPress={handlePeekPress} />
+          </View>
+
           <CreatorQuote />
         </View>
       </ScrollView>
-
-      {/* Hidden while the full popup is open, so there aren't two Sparks on screen at once. */}
-      <View style={[styles.peekWrap, sparkOpen && { opacity: 0 }]}>
-        <SparkPeek onPress={handlePeekPress} />
-      </View>
     </SafeAreaView>
   );
 }
@@ -301,9 +301,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: 24,
   },
-  peekWrap: {
-    alignItems: 'flex-start',
-    paddingLeft: 20,
-    paddingBottom: 4,
+  hidden: {
+    opacity: 0,
   },
 });

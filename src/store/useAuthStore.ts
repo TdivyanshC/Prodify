@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { ApiError, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/client';
+import { ApiError, getAuthToken, setAuthToken, setUnauthorizedHandler, wakeServer } from '../api/client';
 import { DEV_ACCOUNT, GOOGLE_AUTH_ENABLED } from '../api/config';
 import { connectRealtime, disconnectRealtime, setSessionRejectedHandler } from '../api/realtime';
 import { getGoogleIdToken, GoogleSignInCancelled, signOutOfGoogle } from '../auth/googleSignIn';
@@ -68,6 +68,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     if (!GOOGLE_AUTH_ENABLED) return get().signInWithDevAccount();
     const token = await loadSessionToken();
     if (!token) {
+      wakeServer();
       set({ status: 'signed-out' });
       return;
     }
@@ -178,14 +179,17 @@ setSessionRejectedHandler(() => void endRejectedSession());
 // Loads every store for the signed-in user, then opens the socket.
 async function bootstrap(user: User) {
   useUserStore.getState().setUser(user);
-  await useCatalogStore.getState().load();
+  // The app can't draw without the user and the themes. The rest refetches on its
+  // own screen or socket event, so one failed call there must not undo a sign-in.
+  const optional = (p: Promise<unknown>) => p.catch(() => undefined);
   await Promise.all([
+    useCatalogStore.getState().load(),
     useUserStore.getState().refresh(),
-    useSessionStore.getState().refresh(),
-    useFriendsStore.getState().refresh(),
-    useNotificationStore.getState().load(),
-    useNotificationSettingsStore.getState().load(),
-    useReactionStore.getState().load(),
+    optional(useSessionStore.getState().refresh()),
+    optional(useFriendsStore.getState().refresh()),
+    optional(useNotificationStore.getState().load()),
+    optional(useNotificationSettingsStore.getState().load()),
+    optional(useReactionStore.getState().load()),
   ]);
   connectRealtime(getAuthToken()!);
 }

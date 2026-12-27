@@ -6,6 +6,7 @@ import { getAuthToken } from '../../api/client';
 import { useMascotStore } from '../../store/useMascotStore';
 import { colors, fonts, gradients, radii, shadows } from '../../theme';
 import { useReducedMotion } from '../../utils/useReducedMotion';
+import { SparkFigure } from './SparkFigure';
 
 // Reverted to the static image after real-time 3D (Mascot3D.tsx) proved
 // unstable on-device — repeated ANR/freeze-and-kill even after fixing five
@@ -13,26 +14,14 @@ import { useReducedMotion } from '../../utils/useReducedMotion';
 // cache, oversized texture, React 19 incompatibility, a three.js crash).
 // The 3D code is kept in place, just not wired in here, so it can be
 // revisited later with a lighter model and a real profiler.
-const mascotImage = require('../../assets/mascot/spark.png');
-// Bust crop (legs excluded) of the source render — 647x660, near-square.
-const MASCOT_ASPECT_RATIO = 647 / 660;
-
-const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
+const AVATAR_SIZE = 68;
 
 // Architecture §1 §11: a reusable mood system rather than distinct art per
 // state (we have one static render, not a full sprite set) — mood changes
-// the breathing animation's speed/amplitude, and 'celebrating' adds a
+// how lively SparkFigure's motion is, and 'celebrating' adds a
 // confetti burst. Distinguishing states this way, honestly, until real
 // per-state art exists.
 export type MascotMood = 'idle' | 'excited' | 'proud' | 'sleepy' | 'celebrating';
-
-const BREATH_PROFILES: Record<MascotMood, { duration: number; scaleRange: [number, number] }> = {
-  idle: { duration: 1800, scaleRange: [0.96, 1.05] },
-  excited: { duration: 700, scaleRange: [0.94, 1.1] },
-  proud: { duration: 1100, scaleRange: [0.97, 1.08] },
-  sleepy: { duration: 2600, scaleRange: [0.98, 1.02] },
-  celebrating: { duration: 650, scaleRange: [0.93, 1.12] },
-};
 
 interface MascotProps {
   // 'full' = big centered presence (bubble below), used on the original
@@ -78,12 +67,7 @@ export function Mascot({ variant = 'full', messageOverride, mood = 'idle' }: Mas
   ]);
   const displayText = messageOverride ?? message?.quote;
 
-  // Idle breathing loop: a slow, gentle scale + glow-opacity oscillation
-  // rather than a flat pulse — stand-in motion until the real Lottie idle
-  // loop from prodify_mascot_prompts.md §3.10 lands. Skipped entirely when
-  // the OS reduce-motion setting is on (§4 §20).
   const reducedMotion = useReducedMotion();
-  const breathe = useRef(new Animated.Value(0)).current;
   const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -99,54 +83,20 @@ export function Mascot({ variant = 'full', messageOverride, mood = 'idle' }: Mas
       useNativeDriver: true,
     }).start();
 
-    const { duration } = BREATH_PROFILES[mood];
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, {
-          toValue: 1,
-          duration,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(breathe, {
-          toValue: 0,
-          duration,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [breathe, entrance, reducedMotion, mood]);
+  }, [entrance, reducedMotion]);
 
-  const [scaleMin, scaleMax] = BREATH_PROFILES[mood].scaleRange;
-  const scale = breathe.interpolate({ inputRange: [0, 1], outputRange: [scaleMin, scaleMax] });
-  const glowOpacity = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.5] });
   const entranceOpacity = entrance;
   const entranceTranslateY = entrance.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
 
-  const mascotWidth = variant === 'compact' ? 64 : 190;
-  const glowSize = mascotWidth * 0.85;
-
-  const mascotVisual = (
-    <Animated.View
-      style={[
-        { width: mascotWidth, aspectRatio: MASCOT_ASPECT_RATIO },
-        styles.mascotWrap,
-        { transform: [{ scale }] },
-      ]}
-    >
-      <AnimatedLinearGradient
-        colors={gradients.primary}
-        style={[
-          styles.glow,
-          { width: glowSize, height: glowSize, borderRadius: glowSize / 2, opacity: glowOpacity },
-        ]}
-      />
-      <Animated.Image source={mascotImage} resizeMode="contain" style={styles.mascotImage} />
-    </Animated.View>
-  );
+  const mascotVisual =
+    variant === 'compact' ? (
+      // The artwork is a flat-bottomed bust, so small Spark sits in a round frame that hides the cut.
+      <LinearGradient colors={gradients.primary} style={styles.avatar}>
+        <SparkFigure width={AVATAR_SIZE - 6} mood={mood} />
+      </LinearGradient>
+    ) : (
+      <SparkFigure width={190} mood={mood} />
+    );
 
   // Only render the bubble when there's actually something to say — a
   // mascot without a pending message shows as icon-only (product brief:
@@ -203,7 +153,7 @@ export function Mascot({ variant = 'full', messageOverride, mood = 'idle' }: Mas
 // Minimal confetti burst for celebrating moments (§1 §16) — a handful of
 // colored dots flung outward and fading, not a full particle library.
 const CONFETTI_COLORS = [colors.accentGold, colors.primaryLight, colors.success, colors.primary];
-function ConfettiBurst() {
+export function ConfettiBurst() {
   const pieces = useRef(
     Array.from({ length: 10 }, (_, i) => ({
       anim: new Animated.Value(0),
@@ -305,12 +255,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  mascotWrap: {
+  avatar: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  glow: {
-    position: 'absolute',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
   },
   confettiWrap: {
     position: 'absolute',
@@ -326,10 +277,6 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-  },
-  mascotImage: {
-    width: '100%',
-    height: '100%',
   },
   bubbleWrap: {
     borderRadius: radii.card,

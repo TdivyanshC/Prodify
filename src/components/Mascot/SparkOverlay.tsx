@@ -4,15 +4,18 @@ import { Animated, Dimensions, Easing, Modal, Platform, Pressable, StyleSheet, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mascotQuotes } from '../../mocks/mascotQuotes';
 import { SPARK_EVENT_MOOD, SPARK_EVENT_QUOTE_CATEGORY, useSparkOverlayStore } from '../../store/useSparkOverlayStore';
-import { colors, fonts } from '../../theme';
+import { colors, fonts, radii, shadows } from '../../theme';
 import { fillVars } from '../../utils/resolveMascotQuote';
-import { Mascot } from './Mascot';
+import { useReducedMotion } from '../../utils/useReducedMotion';
+import { ConfettiBurst } from './Mascot';
+import { SparkFigure } from './SparkFigure';
 
-const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
-const SPARK_WRAP_SIDE_MARGIN = 20 + 24; // tapCatcher's paddingLeft + paddingRight
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const FIGURE_WIDTH = 168;
+// Keeps the card above the tab bar and its raised Create button.
+const TAB_BAR_CLEARANCE = 92;
 
-// Product brief: Spark appears bottom-left, icon + message box side by
-// side (compact layout), tapping the screen advances through Spark's
+// Spark rises from the bottom, standing behind her message card; tapping the screen advances through Spark's
 // unread messages one at a time — once the last one's been read, Spark
 // plays an exit animation and disappears (rather than looping forever).
 // Mounted once at the app root (App.tsx) so `showSpark(...)` works from
@@ -24,6 +27,7 @@ export function SparkOverlay() {
   const hide = useSparkOverlayStore((s) => s.hide);
 
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [messageIndex, setMessageIndex] = useState(0);
   // Tracks whether Spark's Modal/Canvas should be mounted at all — critical
   // now that the mascot is a live WebGL render, not a static image: Modal's
@@ -109,11 +113,33 @@ export function SparkOverlay() {
         )}
       </Animated.View>
 
-      // Lift Spark clear of the floating tab bar (~90px) so the character, bubble and "Tap for next" never sit on top of the nav labels.
-      <Pressable style={[styles.tapCatcher, { paddingBottom: insets.bottom + 110 }]} onPress={handleTap}>
+      <Pressable
+        style={[styles.tapCatcher, { paddingBottom: Math.max(insets.bottom, 14) + TAB_BAR_CLEARANCE }]}
+        onPress={handleTap}
+        accessibilityRole="button"
+        accessibilityLabel={currentMessage}
+        accessibilityHint={hasMoreAfterThis ? 'Shows Spark’s next message' : 'Closes Spark'}
+      >
         <Animated.View style={[styles.sparkWrap, { transform: [{ translateY }] }]}>
-          <Mascot variant="compact" messageOverride={currentMessage} mood={mood} />
-          <Text style={styles.hint}>{hasMoreAfterThis ? 'Tap for next' : 'Tap to close'}</Text>
+          {/* Spark stands behind the card: its top edge hides the flat bottom of her artwork. */}
+          <View style={styles.figure}>
+            <SparkFigure width={FIGURE_WIDTH} mood={mood} />
+            {mood === 'celebrating' && !reducedMotion ? <ConfettiBurst /> : null}
+          </View>
+          <View style={[styles.card, shadows.card]}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.name}>SPARK</Text>
+              {queue.length > 1 ? (
+                <View style={styles.dots}>
+                  {queue.map((q, i) => (
+                    <View key={q} style={[styles.dot, i === messageIndex && styles.dotActive]} />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+            <Text style={styles.message}>{currentMessage}</Text>
+            <Text style={styles.hint}>{hasMoreAfterThis ? 'Tap for next' : 'Tap to close'}</Text>
+          </View>
         </Animated.View>
       </Pressable>
     </Modal>
@@ -129,21 +155,60 @@ const styles = StyleSheet.create({
   },
   tapCatcher: {
     flex: 1,
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingLeft: 20,
-    paddingRight: 24,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
   },
   sparkWrap: {
-    alignItems: 'flex-start',
+    width: '100%',
+    maxWidth: 440,
+  },
+  figure: {
+    alignSelf: 'center',
+    marginBottom: -10,
+  },
+  card: {
+    paddingVertical: 18,
+    paddingHorizontal: 20,
     gap: 8,
-    maxWidth: SCREEN_WIDTH - SPARK_WRAP_SIDE_MARGIN,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surfaceElevated,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  name: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: 11.5,
+    letterSpacing: 0.6,
+    color: colors.primaryLight,
+  },
+  dots: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.textMuted,
+  },
+  dotActive: {
+    backgroundColor: colors.primaryLight,
+  },
+  message: {
+    fontFamily: fonts.headingSemiBold,
+    fontSize: 17,
+    lineHeight: 24,
+    color: colors.textPrimary,
   },
   hint: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 11,
-    color: colors.textMuted,
-    marginLeft: 4,
+    fontSize: 12,
+    color: colors.textSecondary,
   },
 });

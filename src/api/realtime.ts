@@ -66,7 +66,10 @@ export function connectRealtime(token: string) {
     useUserStore.getState().setUser(user);
     debounce('summary', 500, () => quiet(useUserStore.getState().refreshSummary()));
   });
-  socket.on('friendship:changed', () => debounce('friends', 400, () => quiet(useFriendsStore.getState().refresh())));
+  socket.on('friendship:changed', () => {
+    debounce('friends', 400, () => quiet(useFriendsStore.getState().refresh()));
+    refreshSpaces(); // a new friend's spaces and bell state come with the feed
+  });
   socket.on('space:changed', refreshSpaces);
   socket.on('presence:update', refreshSpaces);
   socket.on('presence:friends', ({ userId, online }: { userId: string; online: boolean }) => {

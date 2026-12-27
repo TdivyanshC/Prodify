@@ -263,7 +263,7 @@ await step('settings: mute nudges → a nudge is dropped; alerts + reminders tog
   assert(r === 'muted', `got ${r}`);
   await ok('seed-simran', 'DELETE', `/me/friend-alerts/${await userId('riya.codes')}`);
   const s = await ok('seed-simran', 'GET', '/me/notification-settings');
-  assert(s.friendAlertIds.length === 1 && s.categories.nudges === false, JSON.stringify(s));
+  assert(!s.friendAlertIds.includes((await userId('riya.codes')).toHexString()) && s.categories.nudges === false, JSON.stringify(s));
 });
 
 await step('dedupe: the same eventId never notifies twice', async () => {
@@ -299,6 +299,80 @@ await step('reads: summary, feed, profile, stats, recap, mascot all respond', as
   await ok('seed-simran', 'GET', '/me/recaps/latest');
   const m = await ok('seed-simran', 'GET', '/mascot/next');
   assert(m.quote, 'quote');
+});
+
+await step('new users: directory → request → accept → a new session notifies the friend (live, once)', async () => {
+  const a = (await ok('fresh-asha', 'POST', '/auth/session', { timezone: 'Asia/Kolkata', deviceId: 'a' })).user;
+  const b = (await ok('fresh-bala', 'POST', '/auth/session', { timezone: 'Asia/Kolkata', deviceId: 'b' })).user;
+  for (const u of ['fresh-asha', 'fresh-bala']) await ok(u, 'PATCH', '/me/notification-settings', { quietHours: { enabled: false }, dailyToastCap: 50 });
+
+  // Directory: pages through everyone, never the viewer.
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: any = await ok('fresh-asha', 'GET', `/users?limit=4${cursor ? `&cursor=${cursor}` : ''}`);
+    seen.push(...page.items.map((x: any) => x._id));
+    assert(page.items.every((x: any) => x.isOnline === false && !('email' in x)), 'no private fields');
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert(new Set(seen).size === seen.length && seen.length === (await col('users').countDocuments({ status: 'active' })) - 1, `directory has ${seen.length}`);
+  assert(seen.includes(b._id) && !seen.includes(a._id), 'lists others, not me');
+
+  const sockB = socketFor('fresh-bala');
+  await sockB.connected;
+  const pushes = (type: string) => sockB.events.filter((e) => e.event === 'notification:new' && e.payload.notification.type === type);
+  const { friendship } = await ok('fresh-asha', 'POST', '/friendships', { toUserId: b._id });
+  await wait(200);
+  assert(pushes('friend_request').length === 1 && pushes('friend_request')[0].payload.delivery === 'toast', 'request toast');
+  await ok('fresh-bala', 'POST', `/friendships/${friendship._id}/accept`);
+  const after = await ok('fresh-asha', 'GET', '/users?limit=50');
+  assert(!after.items.some((x: any) => x._id === b._id), 'friends leave the directory');
+
+  // Not invited: hears it from the default-on bell.
+  const s1 = await ok('fresh-asha', 'POST', '/spaces', { name: 'Study session', categoryId: 'cat_study', durationTargetMin: 25, isPublic: false });
+  await wait(300);
+  assert(pushes('friend_started_space').length === 1 && pushes('friend_started_space')[0].payload.delivery === 'toast', 'friend started toast');
+  // Invited: the invite only, not both.
+  await ok('fresh-asha', 'POST', `/spaces/${s1.space._id}/leave`);
+  await ok('fresh-asha', 'POST', '/spaces', { name: 'Second', categoryId: 'cat_study', durationTargetMin: 25, isPublic: true, invitedUserIds: [b._id] });
+  await wait(300);
+  assert(pushes('space_invite').length === 1 && pushes('friend_started_space').length === 1, 'one notification for an invite');
+  // Two friends start within minutes: one grouped alert that opens Spaces, not one friend's room.
+  const cara = (await ok('fresh-cara', 'POST', '/auth/session', { timezone: 'Asia/Kolkata', deviceId: 'c' })).user;
+  const f2 = (await ok('fresh-cara', 'POST', '/friendships', { toUserId: b._id })).friendship;
+  await ok('fresh-bala', 'POST', `/friendships/${f2._id}/accept`);
+  await ok('fresh-cara', 'POST', '/spaces', { name: 'Cara room', categoryId: 'cat_study', durationTargetMin: 25, isPublic: true });
+  await wait(300);
+  const grouped = pushes('friend_started_space').at(-1)!.payload.notification;
+  assert(cara && pushes('friend_started_space').length === 2 && grouped.actions.length === 1 && grouped.actions[0].kind === 'open_spaces', JSON.stringify(grouped.actions));
+  // Bell off: silence.
+  await ok('fresh-bala', 'DELETE', `/me/friend-alerts/${a._id}`);
+  await ok('fresh-asha', 'POST', '/spaces', { name: 'Third', categoryId: 'cat_study', durationTargetMin: 25, isPublic: true });
+  await wait(300);
+  assert(pushes('friend_started_space').length === 2, 'muted friend stays quiet');
+  sockB.socket.close();
+});
+
+await step('usernames: change, find by it, taken / reserved / malformed rejected, races have one winner', async () => {
+  assert((await ok('fresh-asha', 'PATCH', '/me', { handle: 'Asha.Focus' })).handle === 'asha.focus', 'saved lowercase');
+  assert((await ok('fresh-bala', 'GET', '/users/search?handle=asha.fo')).items[0]?.handle === 'asha.focus', 'searchable');
+  assert((await api('fresh-bala', 'PATCH', '/me', { handle: 'asha.focus' })).body.error.code === 'HANDLE_TAKEN', 'taken');
+  assert((await api('fresh-bala', 'PATCH', '/me', { handle: 'prodify' })).body.error.code === 'HANDLE_TAKEN', 'reserved');
+  assert((await api('fresh-bala', 'PATCH', '/me', { handle: 'a b' })).status === 400, 'malformed');
+  const race = await Promise.all(['fresh-asha', 'fresh-bala'].map((u) => api(u, 'PATCH', '/me', { handle: 'same.name' })));
+  assert(race.map((r) => r.status).sort().join() === '200,400', `race ${race.map((r) => r.status)}`);
+});
+
+await step('migration: turns bells on for existing friendships, once', async () => {
+  const { runMigrations } = await import('../db/migrations');
+  await col('users').updateMany({}, { $set: { 'notificationPrefs.friendAlertIds': [] } });
+  await runMigrations();
+  const f = (await col('friendships').findOne({ status: 'accepted' }))!;
+  const has = async () => (await col('users').findOne({ _id: f.userIdA }))!.notificationPrefs.friendAlertIds.some((x) => x.equals(f.userIdB));
+  assert(await has(), 'bell on');
+  await col('users').updateOne({ _id: f.userIdA }, { $set: { 'notificationPrefs.friendAlertIds': [] } });
+  await runMigrations();
+  assert(!(await has()), 'a later opt-out is respected');
 });
 
 await step('delete account: removes the user and their data, fixes friend counters, needs confirm', async () => {

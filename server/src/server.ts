@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createApp } from './app';
 import { env, isDev } from './config/env';
 import { closeDb, connectDb } from './db/mongo';
+import { runMigrations } from './db/migrations';
 import { registerEventHandlers } from './events/handlers';
 import { startJobs } from './jobs/index';
 import { stopJobs } from './jobs/scheduler';
@@ -12,6 +13,7 @@ import { closeRealtime, initRealtime } from './realtime/io';
 async function main() {
   logger.info(`Starting Prodify API (env: ${env.NODE_ENV}, auth: ${env.AUTH_MODE}); connecting to MongoDB…`);
   await connectDb();
+  await runMigrations();
   registerEventHandlers();
   await startJobs();
 

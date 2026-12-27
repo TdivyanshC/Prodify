@@ -82,6 +82,10 @@ async function request<T>(method: string, path: string, body?: unknown, { retry 
   return withRetry(once, transient, RETRY_DELAYS_MS);
 }
 
+// Fire-and-forget: starts a sleeping server while the user is still reading the
+// sign-in screen, so it's awake by the time they tap.
+export const wakeServer = () => void fetch(`${API_URL}/healthz`).catch(() => undefined);
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('POST', path, body ?? {}, opts),

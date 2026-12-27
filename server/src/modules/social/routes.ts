@@ -87,6 +87,9 @@ export async function acceptFriendship(user: UserDoc, f: FriendshipDoc): Promise
   );
   if (!accepted) throw conflict('NOT_ACCEPTABLE', 'That request is no longer pending');
   await bumpFriendCount([accepted.userIdA, accepted.userIdB], +1);
+  // New friends hear about each other's spaces by default; the bell turns it off per friend.
+  await col('users').updateOne({ _id: accepted.userIdA }, { $addToSet: { 'notificationPrefs.friendAlertIds': accepted.userIdB } });
+  await col('users').updateOne({ _id: accepted.userIdB }, { $addToSet: { 'notificationPrefs.friendAlertIds': accepted.userIdA } });
   await col('notifications').updateMany({ userId: user._id, type: 'friend_request', 'payload.friendshipId': f._id }, { $set: { actionTaken: 'accepted', openedAt: new Date() } });
   emit('friendship.accepted', { friendship: accepted });
   return accepted;
@@ -179,6 +182,33 @@ socialRoutes.get('/users/search', rateLimit('search', 30, 60_000), validate(z.ob
   const friends = await friendIdSet(user._id);
   res.json({ items: await Promise.all(docs.filter((d) => !blocked.has(d._id.toHexString())).map((d) => toProfileDTO(d, friends.has(d._id.toHexString())))) });
 });
+
+// Everyone on Prodify the viewer isn't connected to yet, newest first. Friends
+// and pending requests have their own sections on the Friends screen.
+socialRoutes.get(
+  '/users',
+  rateLimit('directory', 60, 60_000),
+  validate(z.object({ cursor: objectIdStr.optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }), 'query'),
+  async (req, res) => {
+    const user = me(req);
+    const { cursor, limit } = req.query as unknown as { cursor?: string; limit: number };
+    const [blocked, connected] = await Promise.all([
+      blockedIdSet(user._id),
+      col('friendships').find({ $or: [{ userIdA: user._id }, { userIdB: user._id }] }).toArray(),
+    ]);
+    const exclude = [user._id, ...[...blocked].map((id) => new ObjectId(id)), ...connected.map((f) => otherOf(f, user._id))];
+    const docs = await col('users')
+      .find({ status: 'active', _id: { $nin: exclude, ...(cursor ? { $lt: new ObjectId(cursor) } : {}) } })
+      .sort({ _id: -1 })
+      .limit(Number(limit) + 1)
+      .toArray();
+    const page = docs.slice(0, Number(limit));
+    res.json({
+      items: await Promise.all(page.map((d) => toProfileDTO(d, false))),
+      nextCursor: docs.length > page.length ? page[page.length - 1]._id.toHexString() : null,
+    });
+  }
+);
 
 socialRoutes.get('/users/:id/profile', async (req, res) => {
   const user = me(req);

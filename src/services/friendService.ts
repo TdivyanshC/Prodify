@@ -14,5 +14,8 @@ export const declineFriendRequest = (friendshipId: string) => api.post(`/friends
 export const removeFriendship = (friendshipId: string) => api.del(`/friendships/${friendshipId}`);
 export const getSuggestions = () => api.get<{ items: (FriendProfile & { mutualCount: number })[] }>('/friends/suggestions');
 export const searchUsers = (handle: string) => api.get<{ items: FriendProfile[] }>(`/users/search?handle=${encodeURIComponent(handle)}`);
+// Everyone the user isn't connected to yet, newest first.
+export const getDirectory = (cursor?: string | null) =>
+  api.get<{ items: FriendProfile[]; nextCursor: string | null }>(`/users?limit=20${cursor ? `&cursor=${cursor}` : ''}`);
 export const getProfile = (userId: string) => api.get<ProfileResponse>(`/users/${userId}/profile`);
 export const blockUser = (userId: string) => api.post('/blocks', { userId });

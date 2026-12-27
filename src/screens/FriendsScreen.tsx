@@ -1,20 +1,22 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../components/AppShell/Header';
 import { Card } from '../components/Card/Card';
 import { EmptyFriendsState } from '../components/Friends/EmptyFriendsState';
 import { FriendCard } from '../components/Friends/FriendCard';
 import { FriendRequestRow } from '../components/Friends/FriendRequestRow';
+import { PersonRow } from '../components/Friends/PersonRow';
 import { SuggestedFriendCard } from '../components/Friends/SuggestedFriendCard';
+import { UsernameCard } from '../components/Profile/UsernameCard';
 import { ScreenBackground } from '../components/ScreenBackground/ScreenBackground';
 import { DESKTOP_BREAKPOINT, type RootStackParamList } from '../navigation/routes';
 import { useFriendsStore } from '../store/useFriendsStore';
 import { usePopupStore } from '../store/usePopupStore';
 import { usePeopleStore } from '../store/usePeopleStore';
-import { getSuggestions, searchUsers } from '../services/friendService';
+import { getDirectory, getSuggestions, searchUsers } from '../services/friendService';
 import type { FriendProfile } from '../types/social';
 import { useUserStore } from '../store/useUserStore';
 import { colors, fonts } from '../theme';
@@ -43,6 +45,27 @@ export function FriendsScreen() {
   const profiles = usePeopleStore((state) => state.profiles);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<FriendProfile[] | null>(null);
+
+  // Everyone on Prodify, a page at a time.
+  const [people, setPeople] = useState<FriendProfile[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [directory, setDirectory] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const loadPeople = useCallback((cursor: string | null) => {
+    setDirectory('loading');
+    getDirectory(cursor)
+      .then((page) => {
+        usePeopleStore.getState().upsert(page.items);
+        setPeople((prev) => (cursor ? [...prev, ...page.items.filter((p) => !prev.some((q) => q._id === p._id))] : page.items));
+        setNextCursor(page.nextCursor);
+        setDirectory('ready');
+      })
+      .catch(() => setDirectory('failed'));
+  }, []);
+  // Tabs stay mounted, so refetch on every visit to pick up new sign-ups.
+  useEffect(() => {
+    loadPeople(null);
+    return navigation.addListener('focus', () => loadPeople(null));
+  }, [navigation, loadPeople]);
 
   // Find a person by @handle (GET /users/search — prefix match, debounced).
   useEffect(() => {
@@ -99,6 +122,12 @@ export function FriendsScreen() {
     return [...outgoing, ...suggestions.filter((p) => !outgoingRequestedIds.has(p._id))];
   }, [suggestions, outgoingRequestedIds, profiles]);
 
+  // Friends and people waiting on an answer already have their own sections above.
+  const listed = useMemo(() => {
+    const hidden = new Set([...acceptedFriendships, ...incomingRequests].map((f) => getOtherUserId(f, user?._id)));
+    return people.filter((p) => !hidden.has(p._id));
+  }, [people, acceptedFriendships, incomingRequests, user?._id]);
+
   const showError = (err: Error) => showPopup({ title: 'Couldn’t do that', message: err.message, actions: [{ label: 'OK', onPress: hidePopup }] });
 
   const handleAccept = (friendshipId: string, name: string) => {
@@ -111,8 +140,9 @@ export function FriendsScreen() {
   };
 
   const handleAdd = (userId: string, name: string) => {
-    sendRequest(userId).catch(showError);
-    showPopup({ message: `Friend request sent to ${name} 🤝`, actions: [{ label: 'OK', onPress: hidePopup }] });
+    sendRequest(userId)
+      .then(() => showPopup({ message: `Friend request sent to ${name} 🤝`, actions: [{ label: 'OK', onPress: hidePopup }] }))
+      .catch(showError);
   };
 
   return (
@@ -126,16 +156,15 @@ export function FriendsScreen() {
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search by @handle"
+              placeholder="Search by @username"
               placeholderTextColor={colors.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
               style={styles.search}
             />
-            {user?.handle ? <Text style={styles.hint}>Your handle is @{user.handle} — share it so friends can find you.</Text> : null}
             {results !== null ? (
               results.length === 0 ? (
-                <Text style={styles.hint}>No one found with that handle.</Text>
+                <Text style={styles.hint}>No one found with that username.</Text>
               ) : (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestedRow}>
                   {results.map((profile) => (
@@ -149,6 +178,7 @@ export function FriendsScreen() {
                 </ScrollView>
               )
             ) : null}
+            <UsernameCard />
           </View>
 
           {incomingRequests.length > 0 ? (
@@ -211,6 +241,35 @@ export function FriendsScreen() {
               </ScrollView>
             </View>
           ) : null}
+
+          <View style={styles.section}>
+            <Text style={styles.eyebrow}>EVERYONE ON PRODIFY</Text>
+            {listed.length > 0 ? (
+              <Card style={styles.peopleCard}>
+                {listed.map((profile) => (
+                  <PersonRow
+                    key={profile._id}
+                    profile={profile}
+                    requested={outgoingRequestedIds.has(profile._id)}
+                    onAdd={() => handleAdd(profile._id, profile.displayName)}
+                  />
+                ))}
+              </Card>
+            ) : directory === 'ready' && !nextCursor ? (
+              <Text style={styles.hint}>You’re connected with everyone here so far. New people show up as they join.</Text>
+            ) : null}
+            {directory === 'loading' ? (
+              listed.length === 0 ? <ActivityIndicator color={colors.primaryLight} /> : null
+            ) : directory === 'failed' || nextCursor ? (
+              <Pressable
+                onPress={() => loadPeople(directory === 'failed' && listed.length === 0 ? null : nextCursor)}
+                style={styles.more}
+                accessibilityRole="button"
+              >
+                <Text style={styles.moreLabel}>{directory === 'failed' ? 'Couldn’t load everyone. Try again' : 'Show more'}</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -266,6 +325,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
+  },
+  peopleCard: {
+    paddingVertical: 6,
+  },
+  more: {
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  moreLabel: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: 13.5,
+    color: colors.primaryLight,
   },
   suggestedRow: {
     gap: 12,

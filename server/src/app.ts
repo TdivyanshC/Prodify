@@ -29,7 +29,8 @@ export function createApp() {
 
   app.get('/healthz', async (_req, res) => {
     await getDb().command({ ping: 1 });
-    res.json({ ok: true, mongo: 'up', time: new Date().toISOString() });
+    // uptimeSec shows whether the host kept this instance awake or just cold-started it.
+    res.json({ ok: true, mongo: 'up', uptimeSec: Math.round(process.uptime()), time: new Date().toISOString() });
   });
 
   app.use(legalRoutes); // /privacy, /terms, /delete-account: public pages for the store listing

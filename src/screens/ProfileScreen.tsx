@@ -7,6 +7,7 @@ import { Header } from '../components/AppShell/Header';
 import { ActivityHeatmap } from '../components/Profile/ActivityHeatmap';
 import { BadgesPreview } from '../components/Profile/BadgesPreview';
 import { ProfileHeaderCard } from '../components/Profile/ProfileHeaderCard';
+import { UsernameCard } from '../components/Profile/UsernameCard';
 import { StatTile } from '../components/Profile/StatTile';
 import { WeeklyActivityChart } from '../components/Profile/WeeklyActivityChart';
 import { GOOGLE_AUTH_ENABLED } from '../api/config';
@@ -73,6 +74,7 @@ export function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={[styles.inner, isDesktop && styles.innerDesktop]}>
           <ProfileHeaderCard user={user} />
+          <UsernameCard />
 
           <View style={styles.statsGrid}>
             <StatTile emoji="🔥" value={user.streak.current} label="Day streak" accent />

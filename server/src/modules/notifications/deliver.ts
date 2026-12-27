@@ -191,6 +191,8 @@ async function mergeIntoGroup(
         body: copy?.body ?? open.body,
         copyVariantId: copy?.copyVariantId ?? open.copyVariantId,
         payload: { ...open.payload, ...draft.payload, fromUserIds },
+        // Several friends, several rooms: one "Join Riya" button could only be wrong.
+        ...(copy && draft.type === 'friend_started_space' ? { actions: [{ kind: 'open_spaces' as const, label: 'See spaces' }] } : {}),
         sentAt: now,
         delivery,
         heldForSessionId,

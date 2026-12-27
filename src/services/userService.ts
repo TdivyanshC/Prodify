@@ -25,7 +25,9 @@ export function startAuthSession(input: DeviceInfo) {
 
 // Trades a Google ID token for a Prodify session token.
 export function signInWithGoogleIdToken(input: DeviceInfo & { idToken: string }) {
-  return api.post<GoogleSignInResponse>('/auth/google', input);
+  // Safe to repeat (it upserts the account and replaces this device's session), so it
+  // rides out a server that is still waking up instead of failing the sign-in.
+  return api.post<GoogleSignInResponse>('/auth/google', input, { retry: true });
 }
 
 // Revokes this device's session token.
@@ -35,7 +37,7 @@ export const logout = () => api.post<{ ok: true }>('/auth/logout');
 export const deleteMyAccount = () => api.del<{ ok: true }>('/me?confirm=delete');
 
 export const getUserProfile = () => api.get<User>('/me');
-export const updateProfile = (patch: Partial<Pick<User, 'displayName' | 'tagline' | 'dailyTargetMin' | 'timezone'>>) =>
+export const updateProfile = (patch: Partial<Pick<User, 'displayName' | 'handle' | 'tagline' | 'dailyTargetMin' | 'timezone'>>) =>
   api.patch<User>('/me', patch);
 export const getHomeSummary = () => api.get<HomeSummary>('/me/summary');
 export const getActivity = (from?: string) => api.get<ActivityResponse>(`/me/activity${from ? `?from=${from}` : ''}`);

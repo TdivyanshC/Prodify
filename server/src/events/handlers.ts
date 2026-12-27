@@ -58,7 +58,7 @@ export function registerEventHandlers() {
     announceSpace(space);
   });
 
-  // A friend went live → everyone who rang their bell, or asked to be reminded.
+  // A friend went live → friends with their bell on (the default), or who asked to be reminded.
   on('space.started', async ({ space }) => {
     announceSpace(space);
     if (!space.hostId) return;
@@ -69,8 +69,10 @@ export function registerEventHandlers() {
     const audience = new Map<string, { id: ObjectId; reminder: boolean }>();
     for (const u of alerted) audience.set(u._id.toHexString(), { id: u._id, reminder: false });
     for (const r of reminded) audience.set(r.userId.toHexString(), { id: r.userId, reminder: true });
+    // A space that starts the moment it's created has just sent its invites — one notification each is enough.
+    const justInvited = space.createdAt.getTime() === space.startTime.getTime() ? space.invitedUserIds : [];
     for (const { id, reminder } of audience.values()) {
-      if (id.equals(space.hostId)) continue;
+      if (id.equals(space.hostId) || justInvited.some((x) => x.equals(id))) continue;
       await deliver({
         userId: id,
         type: 'friend_started_space',

@@ -39,7 +39,7 @@ const PRIVACY = `
 <h2>What we collect</h2>
 <ul>
 <li><b>Account details from Google Sign-In:</b> your name, email address and profile photo link. We use Google only to sign you in; we never see your Google password.</li>
-<li><b>What you add:</b> a display name, an optional tagline, a daily focus goal, and your Prodify handle (generated for you, shown to people who search for it).</li>
+<li><b>What you add:</b> a display name, an optional tagline, a daily focus goal, and your Prodify username (generated for you, and you can change it).</li>
 <li><b>Your activity in the app:</b> the sessions you run (theme, start and end time, minutes), your points, level, streaks and badges, which spaces you host or join, and the reactions you send or receive.</li>
 <li><b>Your social connections:</b> friend requests and friendships, and blocks and reports you make.</li>
 <li><b>Technical information:</b> your time zone, a device identifier we generate, and your platform (Android), used to keep you signed in and time your streaks correctly.</li>
@@ -54,7 +54,7 @@ const PRIVACY = `
 <p>We do not sell your personal data and we do not share it for advertising.</p>
 
 <h2>What other people can see</h2>
-<p>Your friends can see your display name, handle, tagline, streak, level and whether you are currently in a session. Anyone can find you by searching your handle and see your display name, tagline and streak. People in a space you join can see that you are there. Reactions are limited to a fixed set (clap, fire, fist bump); there is no chat.</p>
+<p>Your friends can see your display name, handle, tagline, streak, level and whether you are currently in a session. Other signed-in Prodify users can find you in the list of people on the Friends screen or by searching your username, and see your display name, username, tagline and streak. People in a space you join can see that you are there. Reactions are limited to a fixed set (clap, fire, fist bump); there is no chat.</p>
 
 <h2>Who processes your data</h2>
 <ul>

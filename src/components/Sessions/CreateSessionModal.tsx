@@ -31,6 +31,8 @@ import { TimeWheelPicker } from './TimeWheelPicker';
 
 const STEP_COUNT = 4;
 const STEP_PANEL_HEIGHT = 430;
+// The theme grid has no Continue button, so it uses that space instead.
+const FOOTER_HEIGHT = 58;
 const THEME_GRID_GAP = 10;
 // Above this, the sheet stops stretching edge-to-edge and floats as a
 // centered card instead — claude.md §3b: desktop adapts the layout, it
@@ -50,7 +52,10 @@ const VISIBILITY_OPTIONS = [
 // top-corner "+", and the mobile "Create" tab (all trigger the same shared
 // modal via useCreateSessionModalStore).
 //
-// A 4-step wizard rather than one long form: name + icon avatar, then a
+// Tapping a theme names the session after it and moves straight on; only "New
+// session" (something the themes don't cover) asks for a name.
+//
+// A 4-step wizard rather than one long form: theme, then a
 // scroll-wheel duration picker with haptic ticks, then an optional
 // invite-friends step, then a review + create step (when, who can join) —
 // each screen asks for one thing at a time instead of a scrolling wall of
@@ -83,6 +88,8 @@ export function CreateSessionModal() {
   const [step, setStep] = useState(0);
   const [categoryId, setCategoryId] = useState(defaultCategoryId);
   const [name, setName] = useState('');
+  // True while naming a brand-new session instead of picking a ready-made one.
+  const [isCustom, setIsCustom] = useState(false);
   const [durationMin, setDurationMin] = useState(45);
   const [isPublic, setIsPublic] = useState(true);
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
@@ -104,7 +111,10 @@ export function CreateSessionModal() {
 
   useEffect(() => {
     if (visible) {
-      setStep(0);
+      // A preset (Run again, Start one like this) already has a theme and name.
+      const firstStep = preset?.name ? 1 : 0;
+      setStep(firstStep);
+      setIsCustom(false);
       setCategoryId(preset?.categoryId ?? defaultCategoryId);
       setName(preset?.name ?? '');
       setDurationMin(preset?.durationMin ?? 45);
@@ -115,7 +125,7 @@ export function CreateSessionModal() {
       setMounted(true);
       if (friendships.length === 0) void refreshFriends().catch(() => undefined);
 
-      stepAnim.setValue(0);
+      stepAnim.setValue(firstStep);
       translateY.setValue(windowHeight);
       Animated.parallel([
         Animated.timing(backdropOpacity, { toValue: 1, duration: 220, useNativeDriver: true }),
@@ -141,6 +151,21 @@ export function CreateSessionModal() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setStep(next);
     Animated.spring(stepAnim, { toValue: next, useNativeDriver: true, friction: 11, tension: 90 }).start();
+  };
+
+  const pickTheme = (category: (typeof categories)[number]) => {
+    setCategoryId(category._id);
+    setName(`${category.name} session`);
+    goToStep(1);
+  };
+  const startCustom = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setName('');
+    setIsCustom(true);
+  };
+  const handleBack = () => {
+    if (step > 0) return goToStep(step - 1);
+    setIsCustom(false);
   };
 
   // Invitees go up with the create call — the server sends the invites.
@@ -184,6 +209,7 @@ export function CreateSessionModal() {
 
   if (!mounted) return null;
 
+  const panelHeight = step === 0 && !isCustom ? STEP_PANEL_HEIGHT + FOOTER_HEIGHT : STEP_PANEL_HEIGHT;
   const selectedCategory = categories.find((c) => c._id === categoryId);
   const endTimeLabel = formatEndTime(durationMin);
 
@@ -208,9 +234,9 @@ export function CreateSessionModal() {
           <View style={styles.handle} />
 
           <View style={styles.sheetHeader}>
-            {step > 0 ? (
+            {step > 0 || isCustom ? (
               <Pressable
-                onPress={() => goToStep(step - 1)}
+                onPress={handleBack}
                 hitSlop={10}
                 style={styles.headerIconButton}
                 accessibilityLabel="Back"
@@ -232,12 +258,13 @@ export function CreateSessionModal() {
             </Pressable>
           </View>
 
-          <View style={styles.viewport}>
+          <View style={[styles.viewport, { height: panelHeight }]}>
             <Animated.View
               style={[
                 styles.stepsRow,
                 {
                   width: sheetWidth * STEP_COUNT,
+                  height: panelHeight,
                   transform: [
                     {
                       translateX: stepAnim.interpolate({
@@ -249,7 +276,7 @@ export function CreateSessionModal() {
                 },
               ]}
             >
-              {/* Step 1 — name + icon avatar + theme */}
+              {/* Step 1 — pick a theme (moves on by itself), or name a new session */}
               <View style={{ width: sheetWidth }}>
                 <ScrollView
                   style={styles.stepScroll}
@@ -257,42 +284,73 @@ export function CreateSessionModal() {
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
                 >
-                  <Text style={styles.heading}>Choose your session</Text>
-                  <Text style={styles.subheading}>Pick a theme, then give it a name.</Text>
-
-                  <Text style={styles.fieldLabel}>Sessions</Text>
-                  <View style={styles.themeGrid}>
-                    {categories.map((category) => (
-                      <Pressable
-                        key={category._id}
-                        onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                          setCategoryId(category._id);
-                        }}
-                        style={[
-                          styles.themeCard,
-                          { width: themeCardWidth },
-                          categoryId === category._id && styles.themeCardActive,
-                        ]}
-                      >
-                        <Text style={styles.themeCardEmoji}>{category.icon}</Text>
-                        <Text
-                          style={[styles.themeCardLabel, categoryId === category._id && styles.themeCardLabelActive]}
-                          numberOfLines={2}
+                  {isCustom ? (
+                    <>
+                      <Text style={styles.heading}>New session</Text>
+                      <Text style={styles.subheading}>Name it, then pick the closest theme.</Text>
+                      <TextInput
+                        value={name}
+                        onChangeText={setName}
+                        placeholder="Session name, e.g. Guitar practice"
+                        placeholderTextColor={colors.textMuted}
+                        maxLength={60}
+                        autoFocus
+                        returnKeyType="done"
+                        style={styles.input}
+                        accessibilityLabel="Session name"
+                      />
+                      <Text style={styles.fieldLabel}>Theme</Text>
+                      <View style={styles.themeChips}>
+                        {categories.map((category) => {
+                          const active = categoryId === category._id;
+                          return (
+                            <Pressable
+                              key={category._id}
+                              onPress={() => {
+                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                setCategoryId(category._id);
+                              }}
+                              style={[styles.slotChip, active && styles.slotChipActive]}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: active }}
+                            >
+                              <Text style={[styles.slotLabel, active && styles.slotLabelActive]}>
+                                {category.icon} {category.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.heading}>Choose your session</Text>
+                      <Text style={styles.subheading}>Tap one to continue.</Text>
+                      <View style={styles.themeGrid}>
+                        {categories.map((category) => (
+                          <Pressable
+                            key={category._id}
+                            onPress={() => pickTheme(category)}
+                            style={({ pressed }) => [styles.themeCard, { width: themeCardWidth }, pressed && styles.themeCardActive]}
+                            accessibilityRole="button"
+                          >
+                            <Text style={styles.themeCardEmoji}>{category.icon}</Text>
+                            <Text style={styles.themeCardLabel} numberOfLines={2}>
+                              {category.name}
+                            </Text>
+                          </Pressable>
+                        ))}
+                        <Pressable
+                          onPress={startCustom}
+                          style={({ pressed }) => [styles.themeCard, styles.newCard, pressed && styles.themeCardActive]}
+                          accessibilityRole="button"
                         >
-                          {category.name}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-
-                  <TextInput
-                    value={name}
-                    onChangeText={setName}
-                    placeholder="Session name, e.g. Silent Study"
-                    placeholderTextColor={colors.textMuted}
-                    style={styles.input}
-                  />
+                          <Feather name="plus" size={20} color={colors.primaryLight} />
+                          <Text style={styles.newCardLabel}>New session</Text>
+                        </Pressable>
+                      </View>
+                    </>
+                  )}
                 </ScrollView>
               </View>
 
@@ -437,7 +495,7 @@ export function CreateSessionModal() {
           </View>
 
           <View style={styles.footer}>
-            {step === 0 ? (
+            {step === 0 && !isCustom ? null : step === 0 ? (
               <Pressable
                 onPress={() => canSubmitStep1 && goToStep(1)}
                 disabled={!canSubmitStep1}
@@ -564,12 +622,10 @@ const styles = StyleSheet.create({
   },
   viewport: {
     width: '100%',
-    height: STEP_PANEL_HEIGHT,
     overflow: 'hidden',
   },
   stepsRow: {
     flexDirection: 'row',
-    height: STEP_PANEL_HEIGHT,
   },
   stepScroll: {
     flex: 1,
@@ -605,7 +661,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 16,
+    paddingVertical: 11,
     paddingHorizontal: 8,
     borderRadius: radii.cardSmall,
     borderWidth: 1,
@@ -616,6 +672,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
+  newCard: {
+    width: '100%',
+    flexDirection: 'row',
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    backgroundColor: 'transparent',
+  },
+  newCardLabel: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: 14,
+    color: colors.primaryLight,
+  },
+  themeChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   themeCardEmoji: {
     fontSize: 20,
   },
@@ -624,9 +697,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
     textAlign: 'center',
-  },
-  themeCardLabelActive: {
-    color: colors.textPrimary,
   },
   input: {
     fontFamily: fonts.bodyRegular,

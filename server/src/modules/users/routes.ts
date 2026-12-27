@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { ObjectId } from 'mongodb';
+import { MongoServerError, ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { col } from '../../db/mongo';
 import type { UserDoc } from '../../db/schemas';
@@ -186,6 +186,9 @@ meRoutes.get('/', (req, res) => {
   res.json(toUserDTO(me(req)));
 });
 
+// Names that would let an account pass itself off as the app or its staff.
+const RESERVED_HANDLES = new Set(['prodify', 'admin', 'administrator', 'support', 'help', 'official', 'moderator', 'spark', 'team', 'thesocialhood', 'system']);
+
 const patchSchema = z.object({
   displayName: z.string().trim().min(1).max(60).optional(),
   tagline: z.string().trim().max(80).optional(),
@@ -207,8 +210,16 @@ meRoutes.patch('/', validate(patchSchema), async (req, res) => {
   for (const key of ['displayName', 'tagline', 'handle', 'dailyTargetMin', 'timezone'] as const) if (body[key] !== undefined) $set[key] = body[key];
   if (body.socialHandles?.instagram) $set['socialHandles.instagram'] = body.socialHandles.instagram;
   if (body.socialHandles?.snapchat) $set['socialHandles.snapchat'] = body.socialHandles.snapchat;
-  if (body.handle && (await col('users').countDocuments({ handle: body.handle, _id: { $ne: user._id } }))) throw badRequest('HANDLE_TAKEN', 'That handle is taken');
-  const updated = await col('users').findOneAndUpdate({ _id: user._id }, { $set }, { returnDocument: 'after' });
+  const taken = () => badRequest('HANDLE_TAKEN', 'That username is taken');
+  if (body.handle && body.handle !== user.handle && RESERVED_HANDLES.has(body.handle.replace(/[._]/g, ''))) throw taken();
+  if (Object.keys($set).length === 0) return void res.json(toUserDTO(user));
+  // The unique index decides, so two people saving the same name at once can't both win.
+  const updated = await col('users')
+    .findOneAndUpdate({ _id: user._id }, { $set }, { returnDocument: 'after' })
+    .catch((err: unknown) => {
+      if (err instanceof MongoServerError && err.code === 11000) throw taken();
+      throw err;
+    });
   emit('user.updated', { userId: user._id });
   res.json(toUserDTO(updated!));
 });

@@ -14,8 +14,7 @@ export function LoadingScreen() {
   const dot1 = useRef(new Animated.Value(0.3)).current;
   const dot2 = useRef(new Animated.Value(0.3)).current;
   const dot3 = useRef(new Animated.Value(0.3)).current;
-  // A sleeping free-tier server can take up to a minute to wake; say so
-  // instead of leaving the user staring at dots.
+  // On a slow connection, reassure rather than leaving the user with bare dots.
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 6000);
@@ -77,7 +76,7 @@ export function LoadingScreen() {
         <Animated.View style={[styles.dot, { opacity: dot2 }]} />
         <Animated.View style={[styles.dot, { opacity: dot3 }]} />
       </View>
-      {slow ? <Text style={styles.slow}>Waking things up… the first start can take up to a minute.</Text> : null}
+      {slow ? <Text style={styles.slow}>Setting up your space… almost there.</Text> : null}
     </View>
   );
 }
